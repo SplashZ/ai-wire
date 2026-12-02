@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Runtime state & daily generated briefings
+.agents/skills/ai-wire/state/*.json
+.ai-wire-state/
+reports/
+
+# Environment & OS files
+.env
+.env.local
+.DS_Store
+Thumbs.db
