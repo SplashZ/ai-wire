@@ -20,6 +20,7 @@
   - `postmarket` (6h lookback): Afternoon catalysts + timeline linking across the day's pre-market/midday developments, confirmations, and denials.
 - **Deterministic Information-Gap Detection**: Concurrently fetches overseas primary feeds and Chinese 7x24 live wires in a single run, letting the LLM compare exact Beijing timestamps (`🔴 High Gap` / `🟡 Partial` / `🟢 Priced In`).
 - **Escalation-Aware Incremental Deduplication**: Two-phase seen-cache prevents cross-session repeats while automatically flagging official denials/rebuttals (`[⚠️ Official Response/Denial]`) and second-source T1 corroborations (`[🔄 Multi-Source Update]`).
+- **Self-Updating Supply-Chain Mapping & Zero-Cost IPO Watcher**: Enforces two-tier entity-conserving mapping (*Direct Hits* from the article + *Sector Ripple*) and includes a TTL-cached CN/HK/US ticker checker (never blocks `midday`) to catch newly listed AI unicorns, dismiss namesake false positives, and incrementally update `industry_map.md`.
 - **Zero External Dependencies & Cross-Platform Portable**: Pure Python 3.10+ standard library (no `pip install`). Self-contained inside `.agents/skills/ai-wire/`.
 
 ---
@@ -31,12 +32,13 @@ ai-wire/
 ├── .agents/skills/ai-wire/       # Self-contained, portable Agent Skill
 │   ├── SKILL.md                  # Platform-agnostic Agent Skill runbook
 │   ├── resources/
-│   │   └── watchlist.json        # Customizable queries, entities, blacklists & proxy config
+│   │   └── watchlist.json        # Customizable queries, entities, unlisted IPO watchlist & proxy
 │   ├── references/
 │   │   ├── scoring_rubric.md     # P0/P1/Noise rubric & information-gap rules
-│   │   └── industry_map.md       # A-share / HK / US AI supply-chain mapping
+│   │   └── industry_map.md       # A-share / HK / US AI supply-chain & sub-brand mapping
 │   └── scripts/
 │       ├── fetch_intel.py        # Concurrent overseas + domestic 7x24 fetcher
+│       ├── check_ipo.py          # Free CN/HK/US IPO checker with 7-day TTL cache & dismissal
 │       └── mark_seen.py          # Two-phase seen-state committer (7-day retention)
 ├── README.md
 ├── README.zh-CN.md
@@ -81,6 +83,11 @@ python .agents/skills/ai-wire/scripts/fetch_intel.py --mode midday --hours 2 --i
 # Commit fetched items to seen cache / reset cache
 python .agents/skills/ai-wire/scripts/mark_seen.py
 python .agents/skills/ai-wire/scripts/mark_seen.py --reset
+
+# On-demand CN/HK/US ticker lookup / force IPO watchlist scan / dismiss namesake false positive
+python .agents/skills/ai-wire/scripts/check_ipo.py --lookup "Anthropic"
+python .agents/skills/ai-wire/scripts/check_ipo.py --check-watchlist --force
+python .agents/skills/ai-wire/scripts/check_ipo.py --dismiss "智元机器人" "01392.HK"
 ```
 
 ---
@@ -89,6 +96,7 @@ python .agents/skills/ai-wire/scripts/mark_seen.py --reset
 
 Edit `.agents/skills/ai-wire/resources/watchlist.json` (or place a project-specific override at `config/watchlist.json`) to add/remove:
 - Companies, chips, models, and app entities (`core_entities`, `high_signal_keywords`)
+- Unlisted AI unicorns to monitor for new IPOs and cache TTL settings (`unlisted_watchlist`, `ipo_check_settings`)
 - Targeted Google News queries and RSS feeds (`google_news_queries`, `direct_rss_feeds`)
 - Low-signal publisher blacklists (`noise_publisher_blacklist`)
 - Explicit proxy URL (`proxy`)

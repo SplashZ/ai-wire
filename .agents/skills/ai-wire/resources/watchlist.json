@@ -1,6 +1,100 @@
 {
   "proxy": "",
   "finnhub_api_key_env": "FINNHUB_API_KEY",
+  "ipo_check_settings": {
+    "full_scan_ttl_days": 7,
+    "hit_recheck_hours": 24
+  },
+  "unlisted_watchlist": [
+    {
+      "name": "昆仑芯",
+      "aliases": ["kunlunxin", "昆仑芯"],
+      "segment": "上游算力芯片",
+      "markets": ["CN", "HK"],
+      "search_queries": ["昆仑芯"],
+      "match_terms": ["昆仑芯"]
+    },
+    {
+      "name": "长江存储",
+      "aliases": ["ymtc", "yangtze memory", "长存", "长江存储"],
+      "segment": "上游算力芯片",
+      "markets": ["CN", "HK"],
+      "search_queries": ["长江存储"],
+      "match_terms": ["长江存储", "长存"]
+    },
+    {
+      "name": "月之暗面",
+      "aliases": ["moonshot", "kimi", "月之暗面"],
+      "segment": "中游大模型",
+      "markets": ["HK", "CN"],
+      "search_queries": ["月之暗面", "Moonshot"],
+      "match_terms": ["月之暗面", "moonshot"]
+    },
+    {
+      "name": "DeepSeek",
+      "aliases": ["deepseek", "深度求索"],
+      "segment": "中游大模型",
+      "markets": ["CN", "HK"],
+      "search_queries": ["深度求索", "DeepSeek"],
+      "match_terms": ["深度求索", "deepseek"]
+    },
+    {
+      "name": "智元机器人",
+      "aliases": ["agibot", "智元", "智元机器人"],
+      "segment": "下游AI应用与端侧",
+      "markets": ["HK", "CN"],
+      "search_queries": ["智元机器人", "智元"],
+      "match_terms": ["智元"]
+    },
+    {
+      "name": "OpenAI",
+      "aliases": ["openai", "chatgpt"],
+      "segment": "中游大模型",
+      "markets": ["US"],
+      "search_queries": ["OpenAI"],
+      "match_terms": ["openai"]
+    },
+    {
+      "name": "xAI",
+      "aliases": ["xai", "grok"],
+      "segment": "中游大模型",
+      "markets": ["US"],
+      "search_queries": ["xAI"],
+      "match_terms": ["xai"]
+    },
+    {
+      "name": "Mistral AI",
+      "aliases": ["mistral", "mistral ai"],
+      "segment": "中游大模型",
+      "markets": ["US"],
+      "search_queries": ["Mistral AI"],
+      "match_terms": ["mistral"]
+    },
+    {
+      "name": "Figure AI",
+      "aliases": ["figure ai"],
+      "segment": "下游AI应用与端侧",
+      "markets": ["US"],
+      "search_queries": ["Figure AI"],
+      "match_terms": ["figure ai", "figure robotics"]
+    },
+    {
+      "name": "Perplexity",
+      "aliases": ["perplexity"],
+      "segment": "下游AI应用与端侧",
+      "markets": ["US"],
+      "search_queries": ["Perplexity AI"],
+      "match_terms": ["perplexity"]
+    },
+    {
+      "name": "Cursor",
+      "aliases": ["cursor", "anysphere"],
+      "segment": "下游AI应用与端侧",
+      "markets": ["US"],
+      "search_queries": ["Anysphere"],
+      "match_terms": ["anysphere", "cursor"]
+    }
+  ],
   "mode_defaults": {
     "premarket": {
       "hours": 16,
@@ -272,7 +366,9 @@
     "ymtc",
     "biren",
     "moore threads",
+    "metax",
     "enflame",
+    "t-head",
     "kunlunxin",
     "tsmc",
     "asml",
@@ -327,7 +423,8 @@
   ],
   "segment_keywords": {
     "上游算力芯片": [
-      "nvidia", "nvda", "huawei", "ascend", "cambricon", "hygon", "smic",
+      "nvidia", "nvda", "huawei", "ascend", "hisilicon", "cambricon", "hygon", "smic",
+      "biren", "moore threads", "metax", "enflame", "t-head", "kunlunxin", "ymtc",
       "tsmc", "asml", "amd", "broadcom", "marvell", "hbm", "cowos", "chip",
       "chips", "semiconductor", "gpu", "asic", "foundry", "wafer", "capex",
       "data center", "server", "export control", "smuggling", "blackwell",

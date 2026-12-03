@@ -28,6 +28,16 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+# Allow importing sibling helper scripts regardless of current working directory
+_SCRIPTS_DIR = str(Path(__file__).resolve().parent)
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+
+try:
+    import check_ipo  # type: ignore
+except Exception:
+    check_ipo = None  # type: ignore
+
 # Ensure UTF-8 stdout/stderr on Windows PowerShell
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -95,6 +105,47 @@ def resolve_config_path(skill_dir: Path, explicit: str | None) -> Path:
         except Exception:
             pass
     return skill_dir / "resources" / "watchlist.json"
+
+
+def enrich_config_with_unlisted_watchlist(cfg: dict[str, Any]) -> None:
+    """
+    Merge aliases from `unlisted_watchlist` into core_entities, segment_keywords,
+    and domestic_filter_keywords so unlisted AI unicorns are maintained in one
+    single place and never drift out of sync across keyword tables.
+    """
+    entries = cfg.get("unlisted_watchlist") or []
+    if not entries:
+        return
+
+    core_list: list[str] = cfg.setdefault("core_entities", [])
+    core_lower = {x.lower() for x in core_list}
+
+    seg_map: dict[str, list[str]] = cfg.setdefault("segment_keywords", {})
+    dom_list: list[str] = cfg.setdefault("domestic_filter_keywords", [])
+    dom_lower = {x.lower() for x in dom_list}
+
+    for entry in entries:
+        name = str(entry.get("name") or "").strip()
+        aliases = [str(a).strip() for a in (entry.get("aliases") or []) if str(a).strip()]
+        segment = str(entry.get("segment") or "").strip()
+        all_terms = ([name] if name else []) + aliases
+
+        seg_bucket = seg_map.setdefault(segment, []) if segment else None
+        seg_lower = {x.lower() for x in seg_bucket} if seg_bucket is not None else set()
+
+        for term in all_terms:
+            tl = term.lower()
+            if term.isascii():
+                if tl not in core_lower:
+                    core_list.append(tl)
+                    core_lower.add(tl)
+                if seg_bucket is not None and tl not in seg_lower:
+                    seg_bucket.append(tl)
+                    seg_lower.add(tl)
+            else:
+                if tl not in dom_lower:
+                    dom_list.append(term)
+                    dom_lower.add(tl)
 
 
 def resolve_state_dir(skill_dir: Path, explicit: str | None) -> Path:
@@ -1062,6 +1113,7 @@ def main() -> int:
     last_fetch_path = state_dir / "last_fetch.json"
 
     cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+    enrich_config_with_unlisted_watchlist(cfg)
     mode_cfg = cfg["mode_defaults"][args.mode]
 
     hours = args.hours if args.hours is not None else int(mode_cfg["hours"])
@@ -1158,6 +1210,26 @@ def main() -> int:
         max_domestic,
     )
 
+    ipo_alerts: list[dict[str, Any]] = []
+    ipo_check_meta: dict[str, Any] = {"action": "unavailable"}
+    if check_ipo is not None:
+        try:
+            news_texts = [
+                f"{it['title']} {it.get('snippet', '')}" for it in top_overseas
+            ] + [d.get("text", "") for d in domestic_snapshot]
+            ipo_alerts, ipo_check_meta = check_ipo.run_watchlist_ipo_check(
+                opener=opener,
+                cfg=cfg,
+                state_dir=state_dir,
+                mode=args.mode,
+                now_utc=now_utc,
+                news_texts=news_texts,
+                force=False,
+                timeout=min(timeout, 7.0),
+            )
+        except Exception as exc:
+            ipo_check_meta = {"action": "error", "error": str(exc)[:120]}
+
     state_payload = {
         "fetched_at_bjt": now_bjt.strftime("%Y-%m-%d %H:%M:%S"),
         "fetched_at_utc": now_utc.isoformat(),
@@ -1200,9 +1272,11 @@ def main() -> int:
             "domestic_relevant_returned": len(domestic_snapshot),
             "domestic_in_window_scanned": domestic_in_window,
             "filter_stats": filter_stats,
+            "ipo_check": ipo_check_meta,
         },
         "source_health": source_health,
         "us_market_pulse": market_pulse,
+        "ipo_alerts": ipo_alerts,
         "overseas_items": stdout_items,
         "domestic_wire_snapshot": domestic_snapshot,
     }

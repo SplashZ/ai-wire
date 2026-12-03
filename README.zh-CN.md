@@ -20,6 +20,7 @@
   - `postmarket`（盘后，回溯 6h）：复盘午后催化，并自动读取当日历史简报串联「早盘传闻 → 午后发酵/官方辟谣」主线时间线。
 - **确定性国内信息差核查**：单次并发抓齐海外原文时间（北京时间）与国内三大 7x24 电报快照，精准判定 `🔴 高信息差` / `🟡 部分扩散` / `🟢 已充分发酵`。
 - **防误杀的增量去重机制**：两阶段提交已读缓存，跨时段不重复刷屏；但若同一事件出现**官方辟谣/回应**或**第二家 T1 权威媒体独立实锤**，自动放行并高亮标注。
+- **实体守恒映射与零成本新股自动巡检**：采用「核心直击（原文点名）+ 板块扩散」两层映射并附子品牌母公司速查表，杜绝点名标的漏报；内置 A/港/美股免费证券查验与 7 天 TTL 缓存（午盘零阻塞），自动捕捉未上市 AI 独角兽 IPO、支持同名假阳性静音并增量回写映射表。
 - **零第三方依赖、整包即拷即用**：纯 Python 3.10+ 标准库实现（免 `pip install`），完整内聚在 `.agents/skills/ai-wire/` 目录内。
 
 ---
@@ -31,12 +32,13 @@ ai-wire/
 ├── .agents/skills/ai-wire/       # 100% 自包含、可跨平台移植的标准 Skill
 │   ├── SKILL.md                  # 平台无关的 Agent 执行手册
 │   ├── resources/
-│   │   └── watchlist.json        # 可定制关注词库、信源查询、黑名单与代理配置
+│   │   └── watchlist.json        # 可定制关注词库、未上市观察池、信源查询与代理配置
 │   ├── references/
 │   │   ├── scoring_rubric.md     # P0/P1/噪音分级与信息差判定规则
-│   │   └── industry_map.md       # A股 / 港股 / 美股 AI 上中下游产业链映射
+│   │   └── industry_map.md       # A股 / 港股 / 美股产业链及子品牌归属映射表
 │   └── scripts/
 │       ├── fetch_intel.py        # 海外一手 + 国内 7x24 并发抓取与聚类脚本
+│       ├── check_ipo.py          # A/港/美股免费查码、7 天 TTL 新股巡检与假阳性静音脚本
 │       └── mark_seen.py          # 两阶段已读状态提交脚本（自动清理 7 天前旧记录）
 ├── README.md                     # 英文文档
 ├── README.zh-CN.md               # 中文文档
@@ -81,6 +83,11 @@ python .agents/skills/ai-wire/scripts/fetch_intel.py --mode midday --hours 2 --i
 # 提交已读状态 / 重置已读缓存
 python .agents/skills/ai-wire/scripts/mark_seen.py
 python .agents/skills/ai-wire/scripts/mark_seen.py --reset
+
+# 按需查 A/港/美股代码 / 强制扫描未上市观察池 / 静音同名假阳性
+python .agents/skills/ai-wire/scripts/check_ipo.py --lookup "燧原科技"
+python .agents/skills/ai-wire/scripts/check_ipo.py --check-watchlist --force
+python .agents/skills/ai-wire/scripts/check_ipo.py --dismiss "智元机器人" "01392.HK"
 ```
 
 ---
@@ -89,6 +96,7 @@ python .agents/skills/ai-wire/scripts/mark_seen.py --reset
 
 直接编辑 `.agents/skills/ai-wire/resources/watchlist.json`（或在特定项目根目录放一份 `config/watchlist.json` 做局部覆盖）即可自由增删：
 - 关注的公司、芯片、大模型与应用关键词（`core_entities`、`high_signal_keywords`）
+- 未上市 AI 独角兽 IPO 观察池与巡检缓存周期（`unlisted_watchlist`、`ipo_check_settings`）
 - 海外媒体定向查询与 RSS 源（`google_news_queries`、`direct_rss_feeds`）
 - 垃圾/口水财经源黑名单（`noise_publisher_blacklist`）
 - 显式代理地址（`proxy`）

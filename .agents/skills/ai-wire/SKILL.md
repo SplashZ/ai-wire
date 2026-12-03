@@ -43,7 +43,7 @@ description: >-
 - 若核心海外源（`gnews:reuters_ai_china_chips`、`gnews:tier1_upstream_chips_controls`、`gnews:tier1_midstream_ai_models`、`gnews:tier1_downstream_ai_apps_edge_robotics`）出现多数超时或报错，立即使用当前 Agent 自带的联网搜索能力补位检索近几小时的 `site:reuters.com` / `site:bloomberg.com` / `site:theinformation.com` 围绕 AI 算力芯片、头部大模型、AI Agent 与应用的最新报道，确保绝不漏报。
 - 若处于 **`postmarket`（盘后）** 模式，检查 `meta.report_file`（当前工作区 `reports/YYYY-MM-DD.md`）是否已存在；若存在，读取当日盘前/午盘已记录的主线事件，便于在盘后串联「传闻 → 发酵/回应/辟谣」时间线。
 
-### 第 3 步：分级研判、精准深挖与信息差核查
+### 第 3 步：分级研判、精准深挖、信息差与上市状态核查
 按需阅读内置参考规则：
 - 分级与信息差标准：[scoring_rubric.md](./references/scoring_rubric.md)
 - AI 上中下游产业链与标的映射：[industry_map.md](./references/industry_map.md)
@@ -52,8 +52,12 @@ description: >-
 1. **将 `overseas_items` 按 P0 / P1 / 噪音分级**，结合每条自带的 `ai_segments`（`上游算力芯片` / `中游大模型` / `下游AI应用与端侧`），重点识别 `status == "ESCALATION_OR_RESPONSE"`（辟谣/官方回应/多源实锤）。
 2. **联网补全核心 P0 正文细节**：
    - **`midday` 午盘模式（极速）**：最多仅对 Top **1–2 条**高潜 P0 且标题信息不足的条目使用联网搜索补全关键数字/年份/大厂名单；若标题已足够明确则无需额外搜索，抢时间出结论。
-   - **`premarket` / `postmarket` 模式**：可对 Top **3–4 条** P0 条目联网补全正文事实。
-3. **确定性比对国内信息差**：直接拿每条 P0 与脚本返回的 `domestic_wire_snapshot` 比对时间与内容，判定为：
+   - **`premarket` / `postmarket` 模式**：可对 Top **3–4 条** P0 条目联网补全正文事实；若正文中点名了 `industry_map.md` 未收录或标注“未上市”的陌生公司，顺带确认其最新上市状态，需精确股票代码时可调用 `python <skill_dir>/scripts/check_ipo.py --lookup "<公司名>"`（午盘模式不阻塞）。
+3. **处理脚本返回的 `ipo_alerts`（防映射表过时闭环）**：
+   - 检查 `fetch_intel.py` 输出的 `ipo_alerts`；若非空，先做语义核验（确认候选代码确实是该 AI 公司而非同名无关股，必要时联网确认）：
+     - **确认为新上市**：自动更新 [industry_map.md](./references/industry_map.md)（将该实体从「未上市 / 生态观察」移入正式上市行并附股票代码）并从 [watchlist.json](./resources/watchlist.json) 的 `unlisted_watchlist` 移出，同时在简报末尾用一行记录 `🆕 映射表已自动更新：...`。
+     - **确认为同名假阳性**：运行 `python <skill_dir>/scripts/check_ipo.py --dismiss "<实体名>" "<股票代码>"` 写入忽略表，避免后续反复告警。
+4. **确定性比对国内信息差**：直接拿每条 P0 与脚本返回的 `domestic_wire_snapshot` 比对时间与内容，判定为：
    - `🔴 高信息差`（海外已发、国内电报未见覆盖）
    - `🟡 部分扩散`（国内有滞后或遗漏关键量化细节）
    - `🟢 已充分发酵`（国内 7x24 已完整播报）
@@ -71,10 +75,12 @@ description: >-
      - **一手来源与时间**：`媒体名 (Tier)` · `YYYY-MM-DD HH:MM 北京时间`（距今 X 分钟）· [原文链接](url)（若有多源印证一并列出）
      - **核心事实**：2–3 句讲清谁、做了什么、涉及年份/金额/模型或芯片型号/商业化指标。
      - **国内信息差**：对比国内电报快照的具体情况（如“国内电报暂未检索到”或“华尔街见闻于 XX:XX 转述，滞后 XX 分钟”）。
-     - **产业链多空映射**：参考 [industry_map.md](./references/industry_map.md) 给出受利好/承压环节与代表性方向/标的。
+     - **产业链多空映射**（参考 [industry_map.md](./references/industry_map.md)，严格执行**精简两层式 + 实体守恒**）：
+       - **核心直击（原文点名）**：写完「核心事实」后逐一对照其中出现的每一个公司、芯片、模型或子业务，必须 **100% 全部落入**此处的利好/承压名单，禁止遗漏——已上市附代码（如 `燧原科技 688801`）、大厂子业务附上市母公司（如 `平头哥 → 阿里巴巴 9988.HK`）、未上市标明 `未上市/生态链`（如 `华为昇腾生态(未上市)`）。
+       - **板块扩散（上下游联动）**：再补充同环节及上下游弹性方向/代表标的，明确与原文点名主体分层。
   2. **📌 P1 重点跟踪**（按「上游算力 / 中游大模型 / 下游 AI 应用」精简列出：时间 + 媒体 + 一句话中文要点 + 方向，控制在 4–8 条内）。
   3. **🔗 今日主线串联**（仅 `postmarket` 模式输出，汇总当日盘前→午盘→盘后同一核心事件的演进与官方回应）。
-  4. **📊 抓取与降噪统计**（一行简述：扫描海外原始条数、上/中/下游候选分布、过滤噪音数、跳过已读数、国内电报对照数、异常信源提示）。
+  4. **📊 抓取与降噪统计**（一行简述：扫描海外原始条数、上/中/下游候选分布、过滤噪音数、跳过已读数、国内电报对照数、异常信源提示；若本轮自动更新了映射表，另起一行附 `🆕 映射表已自动更新：...`）。
 
 ### 第 5 步：追加每日归档并提交已读状态（两阶段提交）
 1. 将本次简报按分节标题（如 `## 【午盘休市】HH:MM 简报`）追加写入脚本返回的 `meta.report_file`（默认为当前工作区 `reports/YYYY-MM-DD.md`，目录不存在时自动创建）。
