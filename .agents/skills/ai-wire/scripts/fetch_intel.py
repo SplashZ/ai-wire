@@ -736,16 +736,22 @@ def tag_ai_segments(text: str, segment_kw: dict[str, list[str]]) -> list[str]:
     return [name for _, name in scored] or ["AI综合"]
 
 
-def load_seen_cache(path: Path) -> list[dict[str, Any]]:
+def load_seen_cache_with_meta(path: Path) -> tuple[list[dict[str, Any]], datetime | None]:
     if not path.exists():
-        return []
+        return [], None
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
         if isinstance(data, dict):
-            return data.get("entries", [])
-        return []
+            updated_utc = parse_datetime_any(data.get("updated_at_utc"))
+            return data.get("entries", []), updated_utc
+        return [], None
     except Exception:
-        return []
+        return [], None
+
+
+def load_seen_cache(path: Path) -> list[dict[str, Any]]:
+    entries, _ = load_seen_cache_with_meta(path)
+    return entries
 
 
 def score_and_dedupe(
@@ -755,6 +761,7 @@ def score_and_dedupe(
     now_utc: datetime,
     hours: int,
     ignore_seen: bool,
+    prev_commit_utc: datetime | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, int]]:
     stats = {
         "raw_total": len(raw_items),
@@ -829,16 +836,19 @@ def score_and_dedupe(
                 "ai_segments": segments,
                 "url": it.get("url", ""),
                 "published_utc": dt,
+                "latest_published_utc": dt,
                 "published_bjt": dt.astimezone(BJT).strftime("%Y-%m-%d %H:%M"),
                 "age_minutes": age_min,
                 "snippet": snippet,
                 "feed_channel": it.get("feed_channel", ""),
                 "matched_entities": entities[:8],
                 "matched_signals": signals[:8],
-                "escalation_hits": esc_hits,
+                "escalation_hits": list(esc_hits),
+                "latest_escalation_title": "",
                 "score": score,
                 "tokens": tokens,
                 "also_reported_by": [],
+                "cluster_t12_publishers": [pub] if (pub and tier in ("T1", "T2")) else [],
             }
         )
 
@@ -878,12 +888,24 @@ def score_and_dedupe(
                     existing["also_reported_by"].append(item["publisher"])
                     if item["tier"] in ("T1", "T2"):
                         existing["score"] += 12
+                        if item["publisher"] not in existing["cluster_t12_publishers"]:
+                            existing["cluster_t12_publishers"].append(item["publisher"])
                     elif len(existing["also_reported_by"]) <= 3:
                         existing["score"] += 4
+                if item["escalation_hits"]:
+                    existing_esc_lower = {e.lower() for e in existing["escalation_hits"]}
+                    for eh in item["escalation_hits"]:
+                        if eh.lower() not in existing_esc_lower:
+                            existing["escalation_hits"].append(eh)
+                            existing_esc_lower.add(eh.lower())
+                    if not existing["latest_escalation_title"]:
+                        existing["latest_escalation_title"] = f"{item['publisher']}: {item['title']}"
                 if item["published_utc"] < existing["published_utc"]:
                     existing["published_utc"] = item["published_utc"]
                     existing["published_bjt"] = item["published_bjt"]
                     existing["age_minutes"] = item["age_minutes"]
+                if item["published_utc"] > existing["latest_published_utc"]:
+                    existing["latest_published_utc"] = item["published_utc"]
                 if not existing["snippet"] and item["snippet"]:
                     existing["snippet"] = item["snippet"]
                 merged = True
@@ -891,50 +913,79 @@ def score_and_dedupe(
         if not merged:
             clusters.append(item)
 
-    seen_ids = {e.get("id") for e in seen_entries}
-    seen_prepared = [
-        {
+    seen_prepared = []
+    seen_by_id: dict[str, dict[str, Any]] = {}
+    for e in seen_entries:
+        raw_pubs = e.get("publishers")
+        if isinstance(raw_pubs, list) and raw_pubs:
+            pub_set = {str(p).strip().lower() for p in raw_pubs if str(p).strip()}
+        else:
+            p0 = str(e.get("publisher") or "").strip().lower()
+            pub_set = {p0} if p0 else set()
+        prep = {
             "id": e.get("id", ""),
             "title": e.get("title", ""),
             "publisher": e.get("publisher", ""),
+            "publishers": pub_set,
+            "had_escalation": bool(e.get("had_escalation", False)),
             "tokens": set(e.get("tokens", [])),
             "entities": set(x.lower() for x in e.get("entities", [])),
         }
-        for e in seen_entries
-    ]
+        seen_prepared.append(prep)
+        if prep["id"]:
+            seen_by_id[prep["id"]] = prep
 
     final_items: list[dict[str, Any]] = []
     for item in clusters:
         status = "NEW"
         related_seen = ""
+        new_corroborating_sources: list[str] = []
 
         if not ignore_seen:
-            if item["id"] in seen_ids:
-                stats["already_seen_skipped"] += 1
-                continue
-
             item_ent_set = set(x.lower() for x in item["matched_entities"])
+            matched_seen: dict[str, Any] | None = seen_by_id.get(item["id"])
             is_exact_seen = False
             is_escalation = False
-            for se in seen_prepared:
-                sim = jaccard(item["tokens"], se["tokens"])
-                same_pub = item["publisher"].lower() == se["publisher"].lower()
-                if sim >= 0.68 and same_pub:
-                    is_exact_seen = True
-                    break
-                if sim >= 0.78:
-                    is_exact_seen = True
-                    break
-                shared_ent = item_ent_set & se["entities"]
-                if shared_ent and (sim >= 0.28 or len(shared_ent) >= 2):
-                    if item["escalation_hits"]:
-                        is_escalation = True
-                        related_seen = se["title"]
+
+            if matched_seen is None:
+                for se in seen_prepared:
+                    sim = jaccard(item["tokens"], se["tokens"])
+                    same_pub = item["publisher"].lower() == se["publisher"].lower()
+                    if (sim >= 0.68 and same_pub) or sim >= 0.78:
+                        matched_seen = se
                         break
-                    if not same_pub and item["tier"] in ("T1", "T2") and sim >= 0.35:
-                        is_escalation = True
-                        related_seen = se["title"]
-                        break
+
+            if matched_seen is not None:
+                # Even if the primary cluster item was already seen in an earlier run,
+                # check whether a new T1/T2 corroborating source or a new denial/response
+                # joined this cluster since the previous run.
+                new_t12 = [
+                    p
+                    for p in item["cluster_t12_publishers"]
+                    if p.lower() not in matched_seen["publishers"]
+                ]
+                new_esc = bool(item["escalation_hits"]) and not matched_seen["had_escalation"]
+                if new_t12 or new_esc:
+                    is_escalation = True
+                    related_seen = matched_seen["title"]
+                    new_corroborating_sources = new_t12
+                else:
+                    is_exact_seen = True
+            else:
+                for se in seen_prepared:
+                    sim = jaccard(item["tokens"], se["tokens"])
+                    same_pub = item["publisher"].lower() == se["publisher"].lower()
+                    shared_ent = item_ent_set & se["entities"]
+                    if shared_ent and (sim >= 0.28 or len(shared_ent) >= 2):
+                        if item["escalation_hits"]:
+                            is_escalation = True
+                            related_seen = se["title"]
+                            break
+                        if not same_pub and item["tier"] in ("T1", "T2") and sim >= 0.35:
+                            is_escalation = True
+                            related_seen = se["title"]
+                            new_corroborating_sources = [item["publisher"]]
+                            break
 
             if is_exact_seen:
                 stats["already_seen_skipped"] += 1
@@ -944,7 +995,10 @@ def score_and_dedupe(
                 item["score"] += 25
                 stats["escalation_flagged"] += 1
 
-        clean_out = {
+        all_pubs = [item["publisher"]] + [
+            p for p in item["also_reported_by"] if p != item["publisher"]
+        ]
+        clean_out: dict[str, Any] = {
             "id": item["id"],
             "status": status,
             "score": item["score"],
@@ -954,16 +1008,25 @@ def score_and_dedupe(
             "also_reported_by": item["also_reported_by"],
             "published_bjt": item["published_bjt"],
             "age_minutes": item["age_minutes"],
-            "title": item["title"],
             "snippet": item["snippet"],
+            "title": item["title"],
             "url": item["url"],
             "matched_entities": item["matched_entities"],
             "matched_signals": item["matched_signals"],
             "escalation_hits": item["escalation_hits"],
             "tokens": sorted(item["tokens"]),
+            "all_publishers": all_pubs,
         }
+        if prev_commit_utc is not None:
+            clean_out["published_since_prev_commit"] = bool(
+                item["latest_published_utc"] > prev_commit_utc
+            )
         if related_seen:
             clean_out["related_seen_title"] = related_seen
+        if new_corroborating_sources:
+            clean_out["new_corroborating_sources"] = new_corroborating_sources
+        if item["latest_escalation_title"]:
+            clean_out["latest_escalation_title"] = item["latest_escalation_title"]
         final_items.append(clean_out)
 
     final_items.sort(
@@ -1190,9 +1253,9 @@ def main() -> int:
             if res:
                 market_pulse.append(res)
 
-    seen_entries = load_seen_cache(seen_path)
+    seen_entries, prev_commit_utc = load_seen_cache_with_meta(seen_path)
     ranked_overseas, filter_stats = score_and_dedupe(
-        overseas_raw, cfg, seen_entries, now_utc, hours, args.ignore_seen
+        overseas_raw, cfg, seen_entries, now_utc, hours, args.ignore_seen, prev_commit_utc
     )
     top_overseas = select_balanced_top(ranked_overseas, max_overseas)
 
@@ -1230,6 +1293,8 @@ def main() -> int:
         except Exception as exc:
             ipo_check_meta = {"action": "error", "error": str(exc)[:120]}
 
+    # Persist ALL deduplicated candidates (not just Top-N) so lower-ranked old items
+    # scanned in an earlier run don't bubble up as fake "NEW" items on a rapid re-run.
     state_payload = {
         "fetched_at_bjt": now_bjt.strftime("%Y-%m-%d %H:%M:%S"),
         "fetched_at_utc": now_utc.isoformat(),
@@ -1240,11 +1305,13 @@ def main() -> int:
                 "id": it["id"],
                 "title": it["title"],
                 "publisher": it["publisher"],
+                "publishers": it.get("all_publishers") or [it["publisher"]],
+                "had_escalation": bool(it.get("escalation_hits")),
                 "tokens": it["tokens"],
                 "entities": it["matched_entities"],
                 "seen_at_utc": now_utc.isoformat(),
             }
-            for it in top_overseas
+            for it in ranked_overseas
         ],
     }
     last_fetch_path.write_text(
@@ -1255,6 +1322,7 @@ def main() -> int:
     for it in top_overseas:
         item_copy = dict(it)
         item_copy.pop("tokens", None)
+        item_copy.pop("all_publishers", None)
         stdout_items.append(item_copy)
 
     output = {
@@ -1262,12 +1330,14 @@ def main() -> int:
             "skill": "ai-wire",
             "mode": args.mode,
             "run_time_bjt": now_bjt.strftime("%Y-%m-%d %H:%M:%S"),
+            "prev_commit_bjt": prev_commit_utc.astimezone(BJT).strftime("%Y-%m-%d %H:%M:%S") if prev_commit_utc else "",
             "lookback_hours": hours,
             "config_file": cfg_path.as_posix(),
             "report_file": (report_dir / f"{now_bjt.strftime('%Y-%m-%d')}.md").as_posix(),
             "finnhub_enabled": bool(finnhub_key),
             "overseas_returned": len(stdout_items),
             "overseas_total_candidates": len(ranked_overseas),
+            "saved_to_seen_candidates": len(ranked_overseas),
             "segment_breakdown": segment_counts,
             "domestic_relevant_returned": len(domestic_snapshot),
             "domestic_in_window_scanned": domestic_in_window,

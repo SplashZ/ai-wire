@@ -116,9 +116,27 @@ def main() -> int:
         eid = item.get("id")
         if not eid:
             continue
-        if eid not in by_id:
+        prev = by_id.get(eid)
+        if prev is None:
             added += 1
-        by_id[eid] = item
+            by_id[eid] = item
+        else:
+            # Union publishers and preserve escalation history across re-runs
+            merged_pubs: list[str] = []
+            seen_pub_lower: set[str] = set()
+            for src in (prev.get("publishers") or [prev.get("publisher") or ""]) + (
+                item.get("publishers") or [item.get("publisher") or ""]
+            ):
+                s = str(src).strip()
+                if s and s.lower() not in seen_pub_lower:
+                    merged_pubs.append(s)
+                    seen_pub_lower.add(s.lower())
+            merged_item = dict(item)
+            merged_item["publishers"] = merged_pubs
+            merged_item["had_escalation"] = bool(prev.get("had_escalation")) or bool(
+                item.get("had_escalation")
+            )
+            by_id[eid] = merged_item
 
     payload = {
         "updated_at_utc": now_utc.isoformat(),
