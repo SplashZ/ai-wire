@@ -16,8 +16,11 @@
   - **Downstream (AI Apps, Edge & Robotics)**: AI Agents, coding/enterprise SaaS (Palantir, Copilot, Cursor), AI advertising (AppLovin), multimodal video, Apple Intelligence / AI glasses, humanoid robotics & autonomous driving (Tesla Optimus, Waymo, Unitree).
 - **Three Trading-Session Presets**:
   - `premarket` (16h lookback): Overnight US close + overnight/early-morning exclusives + 11-ticker US AI/semiconductor/China-tech market pulse.
-  - `midday` (4h lookback, ultra-fast): Designed for the A-share/HK midday break (`11:30–13:00 CST`) to catch morning overseas scoops and deliver a clear go/no-go verdict before the `13:00` afternoon open.
+  - `midday` (4h lookback, ultra-fast): Designed for the A-share/HK midday break (`11:30–13:00 CST`) to catch morning overseas scoops (using an `8h` Google News query window paired with strict local `4h` filtering to avoid short-window indexing drops) and deliver a clear go/no-go verdict before the `13:00` afternoon open.
   - `postmarket` (6h lookback): Afternoon catalysts + timeline linking across the day's pre-market/midday developments, confirmations, and denials.
+- **Anti-429 Resilience & Multi-Layer Fallback**:
+  - **Direct T1/T2 Publisher RSS**: Connects directly to 9 official feeds (Bloomberg Tech, FT Tech, WSJ Tech, SCMP Tech, CNBC Tech, TechCrunch AI, The Verge AI, EE Times, Tom's Hardware) to bypass Google News indexing lag and single-point dependency.
+  - **Google News Pacing, Retry & Auto-Failover**: Caps Google News at 2 concurrent paced requests with randomized stagger, retries up to 3 times with exponential backoff on HTTP 429 (with a circuit breaker on consecutive 429s), and automatically fails over per query to Bing News RSS (`fallback_bing_query`). Any remaining gap is surfaced in `meta.degraded_sources` (`needs_web_fallback: true`) for targeted agent web-search recovery.
 - **Deterministic Information-Gap Detection**: Concurrently fetches overseas primary feeds and Chinese 7x24 live wires in a single run, letting the LLM compare exact Beijing timestamps (`🔴 High Gap` / `🟡 Partial` / `🟢 Priced In`).
 - **Escalation-Aware Incremental Deduplication**: Two-phase seen-cache prevents cross-session repeats while automatically flagging official denials/rebuttals (`[⚠️ Official Response/Denial]`) and second-source T1 corroborations (`[🔄 Multi-Source Update]`).
 - **Self-Updating Supply-Chain Mapping & Zero-Cost IPO Watcher**: Enforces two-tier entity-conserving mapping (*Direct Hits* from the article + *Sector Ripple*) and includes a TTL-cached CN/HK/US ticker checker (never blocks `midday`) to catch newly listed AI unicorns, dismiss namesake false positives, and incrementally update `industry_map.md`.
@@ -97,7 +100,8 @@ python .agents/skills/ai-wire/scripts/check_ipo.py --dismiss "智元机器人" "
 Edit `.agents/skills/ai-wire/resources/watchlist.json` (or place a project-specific override at `config/watchlist.json`) to add/remove:
 - Companies, chips, models, and app entities (`core_entities`, `high_signal_keywords`)
 - Unlisted AI unicorns to monitor for new IPOs and cache TTL settings (`unlisted_watchlist`, `ipo_check_settings`)
-- Targeted Google News queries and RSS feeds (`google_news_queries`, `direct_rss_feeds`)
+- Targeted Google News queries, per-query Bing fallback queries, and direct RSS feeds (`google_news_queries`, `fallback_bing_query`, `direct_rss_feeds`)
+- Per-mode concurrency, retry, and stagger settings (`mode_defaults`: `gnews_max_concurrency`, `gnews_retries`, `gnews_stagger_range`)
 - Low-signal publisher blacklists (`noise_publisher_blacklist`)
 - Explicit proxy URL (`proxy`)
 

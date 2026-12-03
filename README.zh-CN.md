@@ -16,8 +16,11 @@
   - **下游（AI 应用、端侧与具身智能）**：AI Agent、编程与企业 SaaS（Palantir、Copilot、Cursor）、AI 营销（AppLovin）、多模态视频、Apple Intelligence / AI 眼镜、人形机器人与自动驾驶（特斯拉 Optimus、Waymo、宇树）。
 - **贴合交易习惯的三档模式（无需盘中盯屏）**：
   - `premarket`（盘前，回溯 16h）：覆盖隔夜美股与早间突发，附带 11 只美股 AI 上中下游核心风向标涨跌幅。
-  - `midday`（午盘休市 `11:30–13:00` · 极速重点，回溯 4h）：专为午休窗口打造，顶部一行直接给出 13:00 开盘前是否存在高信息差催化的明确结论。
+  - `midday`（午盘休市 `11:30–13:00` · 极速重点，回溯 4h）：专为午休窗口打造（Google News 查询窗放宽至 `8h` + 本地严卡 `4h` 过滤，避免短窗索引漏召回），顶部一行直接给出 13:00 开盘前是否存在高信息差催化的明确结论。
   - `postmarket`（盘后，回溯 6h）：复盘午后催化，并自动读取当日历史简报串联「早盘传闻 → 午后发酵/官方辟谣」主线时间线。
+- **防 429 限流与多级自动降级**：
+  - **9 路一线媒体官方直连 RSS**：直接订阅 Bloomberg Tech、FT Tech、WSJ Tech、SCMP Tech、CNBC Tech、TechCrunch AI、The Verge AI、EE Times、Tom's Hardware 官方 RSS，绕过聚合索引延迟与单点依赖。
+  - **Google News 控并发、重试与自动切备源**：Google News 独立限 2 并发 + 随机错峰，遇 HTTP 429 最多自动指数退避重试 3 次（连续 429 自动熔断防空等），3 次无果后按赛道自动降级至 Bing News RSS（`fallback_bing_query`）；若仍缺失则在 `meta.degraded_sources` 中标记 `needs_web_fallback: true`，触发 Agent 定向联网补位。
 - **确定性国内信息差核查**：单次并发抓齐海外原文时间（北京时间）与国内三大 7x24 电报快照，精准判定 `🔴 高信息差` / `🟡 部分扩散` / `🟢 已充分发酵`。
 - **防误杀的增量去重机制**：两阶段提交已读缓存，跨时段不重复刷屏；但若同一事件出现**官方辟谣/回应**或**第二家 T1 权威媒体独立实锤**，自动放行并高亮标注。
 - **实体守恒映射与零成本新股自动巡检**：采用「核心直击（原文点名）+ 板块扩散」两层映射并附子品牌母公司速查表，杜绝点名标的漏报；内置 A/港/美股免费证券查验与 7 天 TTL 缓存（午盘零阻塞），自动捕捉未上市 AI 独角兽 IPO、支持同名假阳性静音并增量回写映射表。
@@ -97,7 +100,8 @@ python .agents/skills/ai-wire/scripts/check_ipo.py --dismiss "智元机器人" "
 直接编辑 `.agents/skills/ai-wire/resources/watchlist.json`（或在特定项目根目录放一份 `config/watchlist.json` 做局部覆盖）即可自由增删：
 - 关注的公司、芯片、大模型与应用关键词（`core_entities`、`high_signal_keywords`）
 - 未上市 AI 独角兽 IPO 观察池与巡检缓存周期（`unlisted_watchlist`、`ipo_check_settings`）
-- 海外媒体定向查询与 RSS 源（`google_news_queries`、`direct_rss_feeds`）
+- 海外媒体定向查询、按赛道 Bing 降级查询与官方直连 RSS 源（`google_news_queries`、`fallback_bing_query`、`direct_rss_feeds`）
+- 分模式 Google News 并发、重试与错峰参数（`mode_defaults`：`gnews_max_concurrency`、`gnews_retries`、`gnews_stagger_range`）
 - 垃圾/口水财经源黑名单（`noise_publisher_blacklist`）
 - 显式代理地址（`proxy`）
 

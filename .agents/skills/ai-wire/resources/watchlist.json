@@ -100,14 +100,20 @@
       "hours": 16,
       "gnews_when": "1d",
       "timeout_sec": 10,
+      "gnews_max_concurrency": 2,
+      "gnews_retries": 3,
+      "gnews_stagger_range": [0.5, 1.0],
       "max_overseas_items": 40,
       "max_domestic_items": 35,
       "include_us_market_pulse": true
     },
     "midday": {
       "hours": 4,
-      "gnews_when": "4h",
-      "timeout_sec": 7,
+      "gnews_when": "8h",
+      "timeout_sec": 8,
+      "gnews_max_concurrency": 2,
+      "gnews_retries": 3,
+      "gnews_stagger_range": [0.3, 0.6],
       "max_overseas_items": 25,
       "max_domestic_items": 30,
       "include_us_market_pulse": false
@@ -116,6 +122,9 @@
       "hours": 6,
       "gnews_when": "8h",
       "timeout_sec": 10,
+      "gnews_max_concurrency": 2,
+      "gnews_retries": 3,
+      "gnews_stagger_range": [0.5, 1.0],
       "max_overseas_items": 30,
       "max_domestic_items": 35,
       "include_us_market_pulse": false
@@ -185,31 +194,37 @@
     {
       "name": "reuters_ai_china_chips",
       "query": "site:reuters.com (Nvidia OR Huawei OR TSMC OR SMIC OR Cambricon OR Tencent OR Alibaba OR ByteDance OR \"AI chip\" OR \"export control\") (China OR Chinese OR chip OR GPU OR AI OR semiconductor OR Ascend OR budget OR order OR curb)",
+      "fallback_bing_query": "Nvidia China chip export Reuters",
       "priority": 10
     },
     {
       "name": "tier1_upstream_chips_controls",
       "query": "(site:bloomberg.com OR site:ft.com OR site:wsj.com OR site:theinformation.com OR site:cnbc.com) (Nvidia OR Huawei OR TSMC OR SMIC OR ASML OR Broadcom OR HBM OR CoWoS OR \"AI chip\" OR \"export control\" OR smuggling OR \"data center\")",
+      "fallback_bing_query": "Nvidia OR TSMC OR ASML OR Broadcom AI chip export",
       "priority": 10
     },
     {
       "name": "asia_supply_chain_scoops",
       "query": "(site:nikkei.com OR site:digitimes.com OR site:scmp.com OR site:trendforce.com) (Nvidia OR Huawei OR Ascend OR TSMC OR CoWoS OR SMIC OR CXMT OR Cambricon OR DeepSeek OR Qwen OR \"AI chip\" OR \"AI model\")",
+      "fallback_bing_query": "DigiTimes OR SCMP Nvidia Huawei CXMT DeepSeek chip",
       "priority": 8
     },
     {
       "name": "tier1_midstream_ai_models",
       "query": "(site:reuters.com OR site:bloomberg.com OR site:ft.com OR site:wsj.com OR site:theinformation.com OR site:cnbc.com OR site:techcrunch.com) (OpenAI OR Anthropic OR Claude OR Gemini OR DeepSeek OR xAI OR Grok OR Qwen OR Llama OR Mistral OR MiniMax OR Zhipu OR \"AI model\" OR \"reasoning model\")",
+      "fallback_bing_query": "OpenAI OR Anthropic OR DeepSeek OR Gemini AI model",
       "priority": 10
     },
     {
       "name": "tier1_downstream_ai_apps_edge_robotics",
       "query": "(site:reuters.com OR site:bloomberg.com OR site:ft.com OR site:wsj.com OR site:theinformation.com OR site:cnbc.com OR site:techcrunch.com) (\"AI agent\" OR \"AI coding\" OR Cursor OR Palantir OR AppLovin OR Copilot OR \"Apple Intelligence\" OR \"AI glasses\" OR \"humanoid robot\" OR Optimus OR Waymo OR \"video generation\" OR Sora OR Seedance)",
+      "fallback_bing_query": "AI agent coding robotics humanoid Palantir OpenAI",
       "priority": 9
     },
     {
       "name": "broad_ai_exclusives_china_global",
       "query": "(Exclusive OR \"sources say\" OR \"plans to\" OR \"shifts\" OR \"cuts\" OR \"launches\" OR \"funding\" OR \"IPO\" OR \"ban\" OR \"curb\") (AI OR Nvidia OR OpenAI OR Anthropic OR DeepSeek OR Huawei OR Tencent OR Alibaba OR ByteDance OR robot)",
+      "fallback_bing_query": "Exclusive AI Nvidia OpenAI Anthropic DeepSeek Huawei",
       "priority": 9
     }
   ],
@@ -244,6 +259,30 @@
   ],
   "direct_rss_feeds": [
     {
+      "name": "Bloomberg Tech",
+      "url": "https://feeds.bloomberg.com/technology/news.rss",
+      "publisher": "Bloomberg",
+      "priority": 9
+    },
+    {
+      "name": "FT Tech",
+      "url": "https://www.ft.com/technology?format=rss",
+      "publisher": "Financial Times",
+      "priority": 9
+    },
+    {
+      "name": "WSJ Tech",
+      "url": "https://feeds.content.dowjones.io/public/rss/RSSWSJD",
+      "publisher": "WSJ",
+      "priority": 9
+    },
+    {
+      "name": "SCMP Tech",
+      "url": "https://www.scmp.com/rss/36/feed",
+      "publisher": "SCMP",
+      "priority": 8
+    },
+    {
       "name": "CNBC Tech",
       "url": "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=19854910",
       "publisher": "CNBC",
@@ -254,6 +293,18 @@
       "url": "https://techcrunch.com/category/artificial-intelligence/feed/",
       "publisher": "TechCrunch",
       "priority": 7
+    },
+    {
+      "name": "The Verge AI",
+      "url": "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml",
+      "publisher": "The Verge",
+      "priority": 6
+    },
+    {
+      "name": "EE Times",
+      "url": "https://www.eetimes.com/feed/",
+      "publisher": "EE Times",
+      "priority": 6
     },
     {
       "name": "Tom's Hardware",

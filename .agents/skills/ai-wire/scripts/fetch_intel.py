@@ -17,9 +17,12 @@ import hashlib
 import html
 import json
 import os
+import random
 import re
 import ssl
 import sys
+import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -432,7 +435,14 @@ def fetch_google_news(
     q_cfg: dict[str, Any],
     when_token: str,
     timeout: float,
-) -> tuple[str, list[dict[str, Any]], str | None]:
+    gnews_sem: threading.Semaphore | None = None,
+    pace_lock: threading.Lock | None = None,
+    pace_state: dict[str, Any] | None = None,
+    stagger_range: tuple[float, float] = (0.4, 0.9),
+    max_retries: int = 3,
+    backoff_base_sec: float = 2.0,
+    hours: int = 6,
+) -> tuple[str, list[dict[str, Any]], str | None, dict[str, Any] | None]:
     name = f"gnews:{q_cfg['name']}"
     query_str = f"{q_cfg['query']} when:{when_token}"
     url = (
@@ -441,26 +451,135 @@ def fetch_google_news(
             {"q": query_str, "hl": "en-US", "gl": "US", "ceid": "US:en"}
         )
     )
-    try:
-        data = http_get(opener, url, timeout)
-        items = parse_rss_or_atom(data, "", name)
-        return name, items, None
-    except Exception as exc:
-        return name, [], str(exc)
+    fallback_bing_q = str(q_cfg.get("fallback_bing_query") or "").strip()
+
+    def _pace_before_request() -> None:
+        if pace_lock is None or pace_state is None:
+            return
+        low, high = stagger_range
+        if high <= 0:
+            return
+        with pace_lock:
+            now_mono = time.monotonic()
+            next_allowed = float(pace_state.get("next_allowed", 0.0))
+            wait_s = max(0.0, next_allowed - now_mono)
+            gap = random.uniform(low, high)
+            pace_state["next_allowed"] = max(now_mono, next_allowed) + gap
+        if wait_s > 0:
+            time.sleep(wait_s)
+
+    def _is_circuit_open() -> bool:
+        if pace_lock is None or pace_state is None:
+            return False
+        with pace_lock:
+            return int(pace_state.get("exhausted_429", 0)) >= 2
+
+    def _record_429_exhausted() -> None:
+        if pace_lock is None or pace_state is None:
+            return
+        with pace_lock:
+            pace_state["exhausted_429"] = int(pace_state.get("exhausted_429", 0)) + 1
+
+    last_err: str | None = None
+    hit_429 = False
+    attempts_used = 0
+
+    for attempt in range(max_retries + 1):
+        attempts_used = attempt + 1
+        try:
+            if gnews_sem is not None:
+                with gnews_sem:
+                    _pace_before_request()
+                    data = http_get(opener, url, timeout)
+            else:
+                _pace_before_request()
+                data = http_get(opener, url, timeout)
+            items = parse_rss_or_atom(data, "", name)
+            degraded = None
+            if attempt > 0:
+                degraded = {
+                    "source": name,
+                    "status": "recovered_on_retry",
+                    "attempts": attempts_used,
+                    "items": len(items),
+                    "needs_web_fallback": False,
+                }
+            return name, items, None, degraded
+        except urllib.error.HTTPError as exc:
+            last_err = str(exc)
+            if exc.code == 429:
+                hit_429 = True
+                if attempt < max_retries and not _is_circuit_open():
+                    retry_after_raw = exc.headers.get("Retry-After") if exc.headers else None
+                    sleep_s = backoff_base_sec * (2 ** attempt) + random.uniform(0.2, 0.7)
+                    if retry_after_raw:
+                        try:
+                            sleep_s = min(8.0, max(1.0, float(retry_after_raw)))
+                        except ValueError:
+                            pass
+                    sleep_s = min(6.0 if max_retries <= 1 else 8.0, sleep_s)
+                    time.sleep(sleep_s)
+                    continue
+                _record_429_exhausted()
+            break
+        except Exception as exc:
+            last_err = str(exc)
+            if attempt < max_retries and "timed out" in last_err.lower():
+                time.sleep(min(2.0, backoff_base_sec * 0.5))
+                continue
+            break
+
+    # Automatic fallback to Bing News RSS when Google News fails (e.g. 429 exhausted)
+    if fallback_bing_q:
+        bing_cfg = {"name": q_cfg["name"], "query": fallback_bing_q}
+        _, bing_items, bing_err = fetch_bing_news(opener, bing_cfg, timeout, hours=hours)
+        if not bing_err and bing_items:
+            degraded = {
+                "source": name,
+                "status": "fallback_bing",
+                "gnews_error": (last_err or "")[:120],
+                "attempts": attempts_used,
+                "fallback_items": len(bing_items),
+                "needs_web_fallback": False,
+            }
+            return name, bing_items, None, degraded
+        degraded = {
+            "source": name,
+            "status": "failed_after_fallback",
+            "gnews_error": (last_err or "")[:120],
+            "bing_error": (bing_err or "0 items")[:120],
+            "attempts": attempts_used,
+            "fallback_items": 0,
+            "needs_web_fallback": True,
+        }
+        return name, [], f"{last_err} | bing_fallback: {bing_err or '0 items'}", degraded
+
+    degraded = {
+        "source": name,
+        "status": "failed_429" if hit_429 else "failed",
+        "gnews_error": (last_err or "")[:120],
+        "attempts": attempts_used,
+        "needs_web_fallback": True,
+    }
+    return name, [], last_err, degraded
 
 
 def fetch_bing_news(
     opener: urllib.request.OpenerDirector,
     q_cfg: dict[str, Any],
     timeout: float,
+    hours: int = 24,
 ) -> tuple[str, list[dict[str, Any]], str | None]:
     name = f"bing:{q_cfg['name']}"
-    url = (
-        "https://www.bing.com/news/search?"
-        + urllib.parse.urlencode(
-            {"q": q_cfg["query"], "format": "rss", "mkt": "en-US", "setlang": "en-US"}
-        )
-    )
+    params: dict[str, str] = {
+        "q": q_cfg["query"],
+        "format": "rss",
+        "mkt": "en-US",
+        "setlang": "en-US",
+    }
+    if hours <= 24:
+        params["qft"] = 'interval="7"'
+    url = "https://www.bing.com/news/search?" + urllib.parse.urlencode(params)
     try:
         data = http_get(opener, url, timeout)
         items = parse_rss_or_atom(data, "", name, is_bing=True)
@@ -1189,8 +1308,18 @@ def main() -> int:
     proxy_url = args.proxy or cfg.get("proxy") or None
     opener = build_opener(proxy_url)
 
+    run_t0 = time.perf_counter()
     now_utc = datetime.now(tz=UTC)
     now_bjt = now_utc.astimezone(BJT)
+
+    gnews_max_conc = max(1, int(mode_cfg.get("gnews_max_concurrency", 2)))
+    gnews_retries = max(0, int(mode_cfg.get("gnews_retries", 3)))
+    gnews_backoff = float(mode_cfg.get("gnews_backoff_base_sec", 2.0))
+    raw_stagger = mode_cfg.get("gnews_stagger_range")
+    if isinstance(raw_stagger, list) and len(raw_stagger) == 2:
+        gnews_stagger = (float(raw_stagger[0]), float(raw_stagger[1]))
+    else:
+        gnews_stagger = (0.3, 0.6) if args.mode == "midday" else (0.5, 1.0)
 
     finnhub_key = os.environ.get(cfg.get("finnhub_api_key_env", "FINNHUB_API_KEY"), "").strip()
 
@@ -1198,13 +1327,34 @@ def main() -> int:
     domestic_raw: list[dict[str, Any]] = []
     market_pulse: list[dict[str, Any]] = []
     source_health: dict[str, str] = {}
+    degraded_sources: list[dict[str, Any]] = []
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=22) as pool:
+    gnews_sem = threading.Semaphore(gnews_max_conc)
+    pace_lock = threading.Lock()
+    pace_state: dict[str, Any] = {"next_allowed": 0.0, "exhausted_429": 0}
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=28) as pool:
+        gnews_futs: list[concurrent.futures.Future] = []
         overseas_futs: list[concurrent.futures.Future] = []
         for q in cfg.get("google_news_queries", []):
-            overseas_futs.append(pool.submit(fetch_google_news, opener, q, gnews_when, timeout))
+            gnews_futs.append(
+                pool.submit(
+                    fetch_google_news,
+                    opener,
+                    q,
+                    gnews_when,
+                    timeout,
+                    gnews_sem,
+                    pace_lock,
+                    pace_state,
+                    gnews_stagger,
+                    gnews_retries,
+                    gnews_backoff,
+                    hours,
+                )
+            )
         for q in cfg.get("bing_news_queries", []):
-            overseas_futs.append(pool.submit(fetch_bing_news, opener, q, timeout))
+            overseas_futs.append(pool.submit(fetch_bing_news, opener, q, timeout, hours))
         for sym in cfg.get("yahoo_finance_tickers", []):
             overseas_futs.append(pool.submit(fetch_yahoo_ticker_rss, opener, sym, timeout))
         for feed in cfg.get("direct_rss_feeds", []):
@@ -1231,6 +1381,24 @@ def main() -> int:
         if include_market:
             for m_cfg in cfg.get("us_market_pulse_tickers", []):
                 market_futs.append(pool.submit(fetch_yahoo_quote, opener, m_cfg, timeout))
+
+        for fut in concurrent.futures.as_completed(gnews_futs):
+            name, items, err, degraded = fut.result()
+            if degraded:
+                degraded_sources.append(degraded)
+            if err:
+                source_health[name] = f"ERR: {err[:120]}"
+            elif degraded and degraded.get("status") == "fallback_bing":
+                source_health[name] = (
+                    f"FALLBACK:bing ({len(items)}) [gnews: {degraded.get('gnews_error', '')[:60]}]"
+                )
+                overseas_raw.extend(items)
+            elif degraded and degraded.get("status") == "recovered_on_retry":
+                source_health[name] = f"OK ({len(items)}) [retried x{degraded.get('attempts', 2) - 1}]"
+                overseas_raw.extend(items)
+            else:
+                source_health[name] = f"OK ({len(items)})"
+                overseas_raw.extend(items)
 
         for fut in concurrent.futures.as_completed(overseas_futs):
             name, items, err = fut.result()
@@ -1341,6 +1509,8 @@ def main() -> int:
             "segment_breakdown": segment_counts,
             "domestic_relevant_returned": len(domestic_snapshot),
             "domestic_in_window_scanned": domestic_in_window,
+            "elapsed_sec": round(time.perf_counter() - run_t0, 2),
+            "degraded_sources": degraded_sources,
             "filter_stats": filter_stats,
             "ipo_check": ipo_check_meta,
         },

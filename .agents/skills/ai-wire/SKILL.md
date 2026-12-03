@@ -39,8 +39,8 @@ description: >-
 > 保持上述简洁命令形式（不要嵌套变量或管道），便于用户授权一次后长期流畅执行。
 
 ### 第 2 步：检查信源健康度与断网补位
-检查脚本返回 JSON 中的 `source_health`：
-- 若核心海外源（`gnews:reuters_ai_china_chips`、`gnews:tier1_upstream_chips_controls`、`gnews:tier1_midstream_ai_models`、`gnews:tier1_downstream_ai_apps_edge_robotics`）出现多数超时或报错，立即使用当前 Agent 自带的联网搜索能力补位检索近几小时的 `site:reuters.com` / `site:bloomberg.com` / `site:theinformation.com` 围绕 AI 算力芯片、头部大模型、AI Agent 与应用的最新报道，确保绝不漏报。
+检查脚本返回 JSON 中的 `source_health` 与 `meta.degraded_sources`（脚本已内置 Google News 低并发错峰、429 指数退避重试、连续 429 熔断自动降级至 Bing News RSS，并直连 Bloomberg/FT/WSJ/SCMP/CNBC/TechCrunch/The Verge/EE Times 官方 RSS）：
+- 若 `meta.degraded_sources` 中存在**任意** `needs_web_fallback: true` 的核心信源（包括 `gnews:reuters_ai_china_chips`、`gnews:tier1_upstream_chips_controls`、`gnews:asia_supply_chain_scoops`、`gnews:tier1_midstream_ai_models`、`gnews:tier1_downstream_ai_apps_edge_robotics`），立即针对该缺失板块使用当前 Agent 自带的联网搜索能力定向补位检索近几小时的 `site:reuters.com` / `site:bloomberg.com` / `site:digitimes.com` / `site:scmp.com` / `site:theinformation.com` 最新报道；若某 `gnews` 源已成功降级至 `FALLBACK:bing` 且有充足返回，只需在统计栏如实标注即可，不必额外盲搜。
 - 若处于 **`postmarket`（盘后）** 模式，检查 `meta.report_file`（当前工作区 `reports/YYYY-MM-DD.md`）是否已存在；若存在，读取当日盘前/午盘已记录的主线事件，便于在盘后串联「传闻 → 发酵/回应/辟谣」时间线。
 
 ### 第 3 步：分级研判、精准深挖、信息差与上市状态核查
