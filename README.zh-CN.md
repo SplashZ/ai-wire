@@ -4,7 +4,7 @@
 
 **面向 A 股 / 港股交易节奏的零依赖、跨平台 Agent Skill，实时捕捉 AI 全产业链海外一手突发讯息，消灭外媒到国内渠道 30–60 分钟的翻译信息差。**
 
-`ai-wire` 让你的 AI Agent（Antigravity、Claude Code、Codex 等）直连海外一线信源（路透社、彭博、FT、WSJ、The Information、日经亚洲、DigiTimes、TechCrunch、Yahoo Finance），并同步并发抓取国内 7x24 实时电报（华尔街见闻、新浪财经、东方财富）做精确时间戳比对，专治“路透已发一小时、国内刚转述、行情已起飞”的痛点。
+`ai-wire` 让你的 AI Agent（Antigravity、Claude Code、Codex 等）直连海外一线信源（路透社、彭博、FT、WSJ、The Information、日经亚洲、DigiTimes、TechCrunch、Yahoo Finance），并同步并发抓取国内 7x24 实时电报（财联社电报、华尔街见闻、新浪财经、东方财富）做精确时间戳比对，专治“路透已发一小时、国内刚转述、行情已起飞”的痛点。
 
 ---
 
@@ -21,7 +21,7 @@
 - **防 429 限流与多级自动降级**：
   - **9 路一线媒体官方直连 RSS**：直接订阅 Bloomberg Tech、FT Tech、WSJ Tech、SCMP Tech、CNBC Tech、TechCrunch AI、The Verge AI、EE Times、Tom's Hardware 官方 RSS，绕过聚合索引延迟与单点依赖。
   - **Google News 控并发、重试与自动切备源**：Google News 独立限 2 并发 + 随机错峰，遇 HTTP 429 最多自动指数退避重试 3 次（连续 429 自动熔断防空等），3 次无果后按赛道自动降级至 Bing News RSS（`fallback_bing_query`）；若仍缺失则在 `meta.degraded_sources` 中标记 `needs_web_fallback: true`，触发 Agent 定向联网补位。
-- **确定性国内信息差核查**：单次并发抓齐海外原文时间（北京时间）与国内三大 7x24 电报快照，精准判定 `🔴 高信息差` / `🟡 部分扩散` / `🟢 已充分发酵`。
+- **确定性国内信息差核查**：单次并发抓齐海外原文时间（北京时间）与国内四大 7x24 电报快照（财联社/华尔街见闻/新浪/东财），精准判定 `🔴 高信息差` / `🟡 部分扩散` / `🟢 已充分发酵`。
 - **防误杀的增量去重机制**：两阶段提交已读缓存，跨时段不重复刷屏；但若同一事件出现**官方辟谣/回应**或**第二家 T1 权威媒体独立实锤**，自动放行并高亮标注。
 - **实体守恒映射与零成本新股自动巡检**：采用「核心直击（原文点名）+ 板块扩散」两层映射并附子品牌母公司速查表，杜绝点名标的漏报；内置 A/港/美股免费证券查验与 7 天 TTL 缓存（午盘零阻塞），自动捕捉未上市 AI 独角兽 IPO、支持同名假阳性静音并增量回写映射表。
 - **零第三方依赖、整包即拷即用**：纯 Python 3.10+ 标准库实现（免 `pip install`），完整内聚在 `.agents/skills/ai-wire/` 目录内。

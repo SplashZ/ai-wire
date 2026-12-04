@@ -759,6 +759,79 @@ def fetch_eastmoney_7x24(
         return name, [], str(exc)
 
 
+def fetch_cls_telegraph(
+    opener: urllib.request.OpenerDirector,
+    timeout: float,
+    hours: int = 6,
+    max_pages: int = 3,
+) -> tuple[str, list[dict[str, Any]], str | None]:
+    name = "domestic:cls_telegraph"
+    now_utc = datetime.now(tz=UTC)
+    cutoff_ts = int((now_utc - timedelta(hours=max(1, hours))).timestamp())
+    last_time = int(now_utc.timestamp())
+    out: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    first_err: str | None = None
+
+    for _ in range(max_pages):
+        params = (
+            f"app=CailianpressWeb&last_time={last_time}"
+            f"&os=web&refresh_type=1&rn=20&sv=8.4.6"
+        )
+        sign = hashlib.md5(
+            hashlib.sha1(params.encode("utf-8")).hexdigest().encode("utf-8")
+        ).hexdigest()
+        url = f"https://www.cls.cn/v1/roll/get_roll_list?{params}&sign={sign}"
+        try:
+            raw = http_get(
+                opener,
+                url,
+                timeout,
+                extra_headers={"Referer": "https://www.cls.cn/telegraph"},
+            )
+            data = json.loads(raw.decode("utf-8", errors="replace"))
+            rows = (data.get("data") or {}).get("roll_data") or []
+            if not rows:
+                break
+            oldest_ctime: int | None = None
+            for row in rows:
+                rid = str(row.get("id") or "")
+                if rid and rid in seen_ids:
+                    continue
+                if rid:
+                    seen_ids.add(rid)
+                ctime = row.get("ctime")
+                if isinstance(ctime, (int, float)):
+                    c_int = int(ctime)
+                    oldest_ctime = c_int if oldest_ctime is None else min(oldest_ctime, c_int)
+                title = clean_html(row.get("title") or "")
+                content = clean_html(row.get("content") or row.get("brief") or "")
+                if title and content and not content.startswith(title[:12]):
+                    text = f"{title} {content}".strip()
+                else:
+                    text = content or title
+                if not text:
+                    continue
+                out.append(
+                    {
+                        "source": "财联社电报",
+                        "text": text[:240],
+                        "published_utc": parse_datetime_any(ctime),
+                        "url": row.get("shareurl") or "",
+                    }
+                )
+            if oldest_ctime is None or oldest_ctime >= last_time or oldest_ctime < cutoff_ts:
+                break
+            last_time = oldest_ctime
+        except Exception as exc:
+            first_err = str(exc)
+            break
+
+    if not out and first_err:
+        return name, [], first_err
+    return name, out, None
+
+
 # ---- US Market Pulse (Pre-Market Context) ----
 
 
@@ -1372,6 +1445,7 @@ def main() -> int:
             )
 
         domestic_futs = [
+            pool.submit(fetch_cls_telegraph, opener, timeout, hours),
             pool.submit(fetch_wscn_live, opener, timeout),
             pool.submit(fetch_sina_7x24, opener, timeout),
             pool.submit(fetch_eastmoney_7x24, opener, timeout),

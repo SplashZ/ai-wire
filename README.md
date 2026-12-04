@@ -4,7 +4,7 @@
 
 **A portable, zero-dependency Agent Skill for catching latency-sensitive overseas AI breaking news across the full AI value chain before A-share / HK trading sessions.**
 
-`ai-wire` connects your AI coding/research agent (Antigravity, Claude Code, Codex, etc.) directly to Tier-1 overseas primary news feeds (Reuters, Bloomberg, FT, WSJ, The Information, Nikkei Asia, DigiTimes, TechCrunch, Yahoo Finance) and cross-checks them against real-time Chinese 7x24 financial wires (WallstreetCN, Sina Finance, EastMoney) — eliminating the 30–60 minute translation lag that often costs traders key market moves.
+`ai-wire` connects your AI coding/research agent (Antigravity, Claude Code, Codex, etc.) directly to Tier-1 overseas primary news feeds (Reuters, Bloomberg, FT, WSJ, The Information, Nikkei Asia, DigiTimes, TechCrunch, Yahoo Finance) and cross-checks them against real-time Chinese 7x24 financial wires (CLS Telegraph, WallstreetCN, Sina Finance, EastMoney) — eliminating the 30–60 minute translation lag that often costs traders key market moves.
 
 ---
 
